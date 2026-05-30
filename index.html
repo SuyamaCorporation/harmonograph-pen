@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ハーモノグラフ 2ペン</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { font-family: system-ui, sans-serif; }
+  .hero-grad { background: linear-gradient(135deg,#6366f1 0%,#8b5cf6 50%,#ec4899 100%); }
+  canvas { background: #0f172a; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.35); }
+  input[type=range] { accent-color:#8b5cf6; }
+</style>
+</head>
+<body class="bg-slate-50 min-h-screen">
+  <header class="hero-grad text-white py-8 px-6 shadow-lg">
+    <div class="max-w-5xl mx-auto">
+      <h1 class="text-3xl md:text-4xl font-bold tracking-tight">🖋️ ハーモノグラフ 2ペン</h1>
+      <p class="mt-2 text-white/90">2つの調和振動子の合成軌跡を描く。8つのパラメータでリサージュ風曲線を自由に造形。</p>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto p-6 grid md:grid-cols-[600px_1fr] gap-6">
+    <section class="flex flex-col items-center">
+      <canvas id="cv" width="600" height="600" aria-label="ハーモノグラフ描画キャンバス"></canvas>
+      <div class="mt-3 flex flex-wrap gap-2 justify-center">
+        <button id="restart" class="px-4 py-2 bg-indigo-600 text-white rounded-lg shadow hover:bg-indigo-700" aria-label="再描画">▶ 再描画</button>
+        <button id="reset" class="px-4 py-2 bg-slate-200 text-slate-800 rounded-lg shadow hover:bg-slate-300" aria-label="設定リセット">⟲ リセット</button>
+        <select id="speed" class="px-3 py-2 rounded-lg border bg-white" aria-label="速度">
+          <option value="fast">速い</option>
+          <option value="mid" selected>中</option>
+          <option value="slow">遅い</option>
+        </select>
+        <select id="palette" class="px-3 py-2 rounded-lg border bg-white" aria-label="配色">
+          <option value="violet">紫グラデ</option>
+          <option value="cyan">シアン</option>
+          <option value="gold">金赤</option>
+          <option value="mono">モノクロ</option>
+        </select>
+      </div>
+    </section>
+
+    <aside class="bg-white rounded-2xl shadow p-5 space-y-4">
+      <h2 class="text-lg font-bold text-slate-800">🎛️ パラメータ</h2>
+      <div id="sliders" class="space-y-3"></div>
+      <div>
+        <h3 class="text-sm font-semibold text-slate-700 mt-3 mb-2">📌 プリセット</h3>
+        <div class="grid grid-cols-2 gap-2">
+          <button data-preset="0" class="preset px-3 py-2 bg-purple-100 text-purple-800 rounded-lg hover:bg-purple-200">🌸 花</button>
+          <button data-preset="1" class="preset px-3 py-2 bg-pink-100 text-pink-800 rounded-lg hover:bg-pink-200">🌀 渦</button>
+          <button data-preset="2" class="preset px-3 py-2 bg-blue-100 text-blue-800 rounded-lg hover:bg-blue-200">⭐ 星</button>
+          <button data-preset="3" class="preset px-3 py-2 bg-emerald-100 text-emerald-800 rounded-lg hover:bg-emerald-200">🍃 葉</button>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="text-center text-sm text-slate-500 py-6">© アプリ工場 #166 — localStorage 完結</footer>
+
+<script>
+const KEY = 'app-factory-harmonograph-pen-v1';
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+const W = cv.width, H = cv.height;
+
+const PARAMS = [
+  {k:'A1', label:'振幅A1', min:50, max:250, step:1, def:200},
+  {k:'A2', label:'振幅A2', min:50, max:250, step:1, def:180},
+  {k:'f1', label:'周波数f1', min:1, max:8, step:0.01, def:2.01},
+  {k:'f2', label:'周波数f2', min:1, max:8, step:0.01, def:3.0},
+  {k:'d1', label:'減衰d1', min:0, max:0.02, step:0.0005, def:0.002},
+  {k:'d2', label:'減衰d2', min:0, max:0.02, step:0.0005, def:0.0015},
+  {k:'p1', label:'位相p1', min:0, max:6.28, step:0.01, def:0},
+  {k:'p2', label:'位相p2', min:0, max:6.28, step:0.01, def:1.57},
+];
+
+const PRESETS = [
+  {A1:200,A2:180,f1:2.01,f2:3.0,d1:0.002,d2:0.0015,p1:0,p2:1.57},
+  {A1:220,A2:220,f1:5.0,f2:5.02,d1:0.001,d2:0.001,p1:0,p2:0.5},
+  {A1:200,A2:200,f1:3.0,f2:5.0,d1:0.0015,d2:0.0015,p1:0,p2:0.78},
+  {A1:230,A2:170,f1:2.0,f2:7.01,d1:0.0008,d2:0.003,p1:1.0,p2:2.0},
+];
+
+const PALETTES = {
+  violet: t => `hsl(${260+Math.sin(t*0.001)*40},70%,${55+Math.sin(t*0.002)*15}%)`,
+  cyan:   t => `hsl(${180+Math.sin(t*0.001)*30},75%,${55+Math.sin(t*0.002)*15}%)`,
+  gold:   t => `hsl(${40+Math.sin(t*0.001)*15},80%,${55+Math.sin(t*0.002)*15}%)`,
+  mono:   t => `hsla(0,0%,90%,0.6)`,
+};
+
+let state = loadState();
+let animId = null;
+let t = 0;
+let stepsPerFrame = 30;
+
+function loadState(){
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY));
+    if (s && typeof s === 'object') return Object.assign(defState(), s);
+  } catch(e){}
+  return defState();
+}
+function defState(){
+  const o = {speed:'mid', palette:'violet'};
+  PARAMS.forEach(p => o[p.k] = p.def);
+  return o;
+}
+function saveState(){ localStorage.setItem(KEY, JSON.stringify(state)); }
+
+function buildSliders(){
+  const wrap = document.getElementById('sliders');
+  wrap.innerHTML = '';
+  PARAMS.forEach(p => {
+    const id = 's_'+p.k;
+    const row = document.createElement('div');
+    row.innerHTML = `
+      <label for="${id}" class="flex justify-between text-sm text-slate-700">
+        <span>${p.label}</span><span id="v_${p.k}" class="font-mono text-slate-500">${state[p.k]}</span>
+      </label>
+      <input id="${id}" type="range" min="${p.min}" max="${p.max}" step="${p.step}" value="${state[p.k]}" class="w-full" aria-label="${p.label}">
+    `;
+    wrap.appendChild(row);
+    const inp = row.querySelector('input');
+    inp.addEventListener('input', () => {
+      state[p.k] = parseFloat(inp.value);
+      document.getElementById('v_'+p.k).textContent = (+inp.value).toFixed(p.step<0.01?4:2);
+      saveState();
+      restart();
+    });
+  });
+}
+
+function setupControls(){
+  const sp = document.getElementById('speed');
+  sp.value = state.speed;
+  sp.addEventListener('change', () => { state.speed = sp.value; saveState(); stepsPerFrame = sp.value==='fast'?60: sp.value==='slow'?10:30; });
+  stepsPerFrame = state.speed==='fast'?60: state.speed==='slow'?10:30;
+
+  const pl = document.getElementById('palette');
+  pl.value = state.palette;
+  pl.addEventListener('change', () => { state.palette = pl.value; saveState(); restart(); });
+
+  document.getElementById('restart').addEventListener('click', restart);
+  document.getElementById('reset').addEventListener('click', () => {
+    state = defState();
+    saveState();
+    buildSliders();
+    document.getElementById('speed').value = state.speed;
+    document.getElementById('palette').value = state.palette;
+    restart();
+  });
+
+  document.querySelectorAll('.preset').forEach(b => {
+    b.addEventListener('click', () => {
+      const p = PRESETS[+b.dataset.preset];
+      Object.assign(state, p);
+      saveState();
+      buildSliders();
+      restart();
+    });
+  });
+}
+
+function restart(){
+  if (animId) cancelAnimationFrame(animId);
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0,0,W,H);
+  t = 0;
+  draw();
+}
+
+function draw(){
+  const {A1,A2,f1,f2,d1,d2,p1,p2} = state;
+  const pal = PALETTES[state.palette] || PALETTES.violet;
+  const cx = W/2, cy = H/2;
+
+  ctx.lineWidth = 0.9;
+  for (let i=0;i<stepsPerFrame;i++){
+    const x1 = cx + A1*Math.sin(f1*t*0.02 + p1)*Math.exp(-d1*t);
+    const y1 = cy + A2*Math.sin(f2*t*0.02 + p2)*Math.exp(-d2*t);
+    const x2 = cx + A1*Math.sin(f2*t*0.02 + p2)*Math.exp(-d2*t);
+    const y2 = cy + A2*Math.sin(f1*t*0.02 + p1)*Math.exp(-d1*t);
+
+    ctx.strokeStyle = pal(t);
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x1+0.5, y1+0.5);
+    ctx.stroke();
+
+    ctx.strokeStyle = pal(t+500);
+    ctx.beginPath();
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2+0.5, y2+0.5);
+    ctx.stroke();
+
+    t++;
+  }
+
+  if (t < 9000) {
+    animId = requestAnimationFrame(draw);
+  }
+}
+
+buildSliders();
+setupControls();
+restart();
+</script>
+</body>
+</html>
